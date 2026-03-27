@@ -48,6 +48,17 @@ class Settings(BaseSettings):
     hunspell_aff_path: str = "/usr/share/hunspell/en_US.aff"
     comment_skip_if_clean: bool = True
     skip_webhook_verify: bool = False
+    branch_check_enabled: bool = True
+    branch_allowed_prefixes: str = (
+        "feature,feature-set,release,staging,develop,bugfix,chore,refactor,hotfix"
+    )
+
+    @property
+    def branch_prefixes_set(self) -> frozenset[str]:
+        raw = self.branch_allowed_prefixes.strip()
+        if not raw:
+            return frozenset()
+        return frozenset(p.strip() for p in raw.split(",") if p.strip())
 
     @model_validator(mode="after")
     def require_key_source(self):

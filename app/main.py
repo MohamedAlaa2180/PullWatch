@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager
 import httpx
 from fastapi import FastAPI, Request, Response
 
+from app.branch_check import format_branch_section, validate_branch_name
 from app.config import Settings
 from app.github_api import create_issue_comment, fetch_pull_request
 from app.github_auth import InstallationTokenCache, get_installation_token
@@ -92,13 +93,24 @@ async def webhook(request: Request) -> Response:
     try:
         token = await get_installation_token(client, settings, cache, installation_id)
         pr = await fetch_pull_request(client, settings.github_api_base, token, owner, repo_name, number)
+        head = pr.get("head") or {}
+        head_ref = head.get("ref") or ""
+        branch_msgs: list[str] = []
+        if settings.branch_check_enabled:
+            prefixes = settings.branch_prefixes_set or None
+            branch_msgs = validate_branch_name(head_ref, prefixes)
+
         title = pr.get("title") or ""
         body_text = pr.get("body") or ""
         combined = normalize_for_spellcheck(f"{title}\n\n{body_text}")
         issues = await asyncio.to_thread(spell.check_text, combined)
-        if not issues and settings.comment_skip_if_clean:
+        if settings.comment_skip_if_clean and not branch_msgs and not issues:
             return Response(status_code=200)
-        comment = format_comment_body(issues)
+        sections: list[str] = []
+        if branch_msgs:
+            sections.append(format_branch_section(branch_msgs).rstrip())
+        sections.append(format_comment_body(issues).rstrip())
+        comment = "\n\n".join(sections) + "\n"
         await create_issue_comment(
             client,
             settings.github_api_base,
